@@ -164,3 +164,31 @@ Author fields are dropped at ingest.
 ## License
 
 MIT. See `LICENSE`.
+
+## What changed in upgrade-10x (2026-12-12)
+
+Branch upgrade-10x. Gates, splits, costs and risk limits of existing markets are unchanged. Full write-up: reports/upgrade_10x.md. Cycle 5 (below) is the first cycle run on this branch.
+
+- One command for everything: python -m rq (test, run-cycle --dry-run, crosscheck, bench, forward, intraday-fetch, intraday-report, validate-report, rules-scan, dashboard). run-cycle without --dry-run refuses to run.
+- rq/intraday.py: Binance public kline archive loader. sha256 checked against Binance's CHECKSUM files, UTC stamps, ms and us units handled, as_of filter so a bar is only visible after it closes, gap report. Cache in data/intraday/binance_spot/ (gitignored). The manifest is committed.
+- rq/rules.py and rq/rulesim.py: rules-v2 grammar. Trend-change exits (MA cross down, close below MA, RSI above), ATR fixed and trailing stops, time stop, percent stop and target, opening-range breakout with session times and IANA time zones (DST safe), session-close exit. Text extraction from Reddit posts with regexes only.
+- rq/fastengine.py: numpy indicators plus a lean bar loop that reproduces the Backtrader engine. It matched Backtrader on 105 of 105 cross-check runs and is about 25x faster.
+- Engine switch (operator OK, 2026-12-12): the fast engine is now the engine of record for gated trials (rq/research.py run_engine). Backtrader runs automatically as a cross-check on a sample of 3 configs per spec (seeded by the spec hash) after each trial batch, and on every config that passes all dev gates, on dev bars before the final window opens and again on the final window. Trade lists must match exactly. Equity must match within 1e-9 relative, trade PnL within 1e-6 and segment metrics within 1e-6. Any miss raises EngineDivergence and stops the cycle. Each check is an append-only engine_crosscheck row in the evaluations table. New trial rows carry the engine name, version and source sha256 in metrics_json.
+- rq/forward.py: shadow forward tracker. It runs each dev-evaluated frozen spec on bars after its freeze date and appends to ledger/forward.sqlite (append-only). No orders. Not a gate.
+- rq/validation.py: walk-forward and purged k-fold selection reports, and a cumulative multiple-testing counter. Reporting only.
+- rq/gate_registry.json: pinned per-market gate hashes. The dry run fails if any hash drifts. Cycle-1 us_etf specs use the original hash formula (see the report).
+- requirements.txt pins, a fuller .gitignore, pytest suite (54 tests), static dashboard at reports/dashboard.html, docs/free_intraday_data.md.
+
+Set up and check:
+
+    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+    .venv/bin/python -m rq test
+    .venv/bin/python -m rq run-cycle --dry-run
+
+## Cycle 5: crypto intraday ORB (2026-12-12)
+
+The operator approved it on 2026-12-12. Report: reports/cycle_005.md. Runner: run_cycle5.py (stages freeze, trials, dev, final, report, forward).
+
+- New market crypto_intraday: Binance spot 5m BTCUSDT and ETHUSDT, the daily crypto splits and costs, gates_hash pinned in rq/gate_registry.json before any trial.
+- rq/intraday_research.py is the intraday research path (rules-v2 rule sets on point-in-time archive bars, rq/rulesim.py as the engine of record). rq/orb_bt.py is an independent Backtrader version used as the cross-check.
+- Result: no strategy met the acceptance criteria. The selected config failed 9 of 10 dev gates and the final window was not opened.
