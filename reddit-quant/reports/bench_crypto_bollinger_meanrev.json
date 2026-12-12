@@ -1,0 +1,10 @@
+{
+ "market": "crypto",
+ "template": "bollinger_meanrev",
+ "configs": 25,
+ "backtrader_path_seconds": 21.720414796000114,
+ "fast_engine_seconds": 0.7898786999867298,
+ "speedup": 27.498418170239333,
+ "max_sharpe_abs_diff": 5.9396931817445875e-15,
+ "note": "single process, dev bars only, includes data load and metrics; nothing written to the ledger"
+}
