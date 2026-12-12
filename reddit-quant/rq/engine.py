@@ -37,7 +37,17 @@ TEMPLATES = {
     "xs_momentum": {"fixed": {"rebalance_bars": 21, "stop_atr": 3.0},
                     "grid": {"lookback": [21, 63, 126, 189, 252], "top_n": [1, 2, 3, 4, 5]},
                     "default": {"lookback": 126, "top_n": 3}},
+    # Cycle 3. Same entry/exit logic as rsi_meanrev. The grid moves off the short RSI period axis
+    # (v1 varied rsi_n 2..7, where adjacent configs behaved very differently) onto entry threshold x
+    # trend filter length, with RSI period fixed at 5. Wider entry thresholds also raise the trade count.
+    # Pre-registered in config.yaml (cycle3 block) before any v2 trial.
+    "rsi_meanrev_v2": {"fixed": {"rsi_n": 5, "rsi_exit": 60, "max_hold": 10, "stop_atr": 3.0},
+                       "grid": {"rsi_entry": [15, 20, 25, 30, 35], "trend_n": [50, 100, 150, 200, 250]},
+                       "default": {"rsi_entry": 25, "trend_n": 150}},
 }
+
+# Templates that reuse another template's signal logic with a different grid.
+LOGIC = {"rsi_meanrev_v2": "rsi_meanrev"}
 
 
 def grid_configs(template):
@@ -56,7 +66,7 @@ class GenericStrategy(bt.Strategy):
     def __init__(self):
         self.tp = dict(self.p.tp)
         self.risk = self.p.risk
-        self.T = self.p.template
+        self.T = LOGIC.get(self.p.template, self.p.template)
         self.ind = {}
         for d in self.datas:
             I = {"atr": bt.indicators.ATR(d, period=14)}
@@ -313,3 +323,13 @@ def run_backtest(cfg, prices, template, params, end=None, cost_mult=1.0, delay_b
     idx = pd.to_datetime(strat.eq_dates)
     return {"equity": pd.Series(strat.eq_vals, index=idx), "gross": pd.Series(strat.gross_vals, index=idx),
             "trades": strat.trades_log, "orders": strat.orders_log, "n_rejected": strat.n_rejected}
+
+
+ENGINE_NAME = "backtrader"
+
+
+def engine_info():
+    import hashlib
+    from pathlib import Path
+    return {"name": ENGINE_NAME, "version": getattr(bt, "__version__", "unknown"),
+            "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}

@@ -21,6 +21,8 @@ RULES_TEXT = {
                          "exit_n-day low or on a close below entry - 3 ATR(14). Next-open fills.",
     "bollinger_meanrev": "Long when close < lower Bollinger band(bb_n, bb_std) and close > SMA(200). Exit when close > "
                          "middle band, after max_hold=10 bars, or on a close below entry - 3 ATR(14).",
+    "rsi_meanrev_v2": "Long when RSI(5) < rsi_entry and close > SMA(trend_n). Exit when RSI(5) > 60, after "
+                      "max_hold=10 bars, or on a close below entry - 3 ATR(14). Fills at next open.",
     "xs_momentum": "Every 21 bars rank the universe by lookback-bar return; hold the top_n names with positive return. "
                    "Exit names that drop out at a rebalance or on a close below entry - 3 ATR(14). Next-open fills.",
 }
@@ -39,7 +41,7 @@ def spec_hash_of(content):
     return sha256_text(canonical_json(c))
 
 
-def freeze_family_spec(cfg, con, family_id, template_name, templates, ideas, manifest, version="v1"):
+def freeze_family_spec(cfg, con, family_id, template_name, templates, ideas, manifest, version="v1", extra=None):
     t = templates[template_name]
     content = {
         "kind": "family", "family_id": family_id, "version": version, "template": template_name,
@@ -56,6 +58,8 @@ def freeze_family_spec(cfg, con, family_id, template_name, templates, ideas, man
         "gates_hash": gates_hash(cfg), "data_manifest_hash": manifest["manifest_hash"],
         "labels": "retrospective, PROVISIONAL config",
     }
+    if extra:
+        content.update(extra)
     return _freeze(con, content)
 
 

@@ -9,10 +9,101 @@ import numpy as np
 import pandas as pd
 
 from . import data as datamod
-from . import engine, ledger, metrics, overfit, specs
+from . import crosscheck, engine, fastengine, ledger, metrics, overfit, specs
 from .config import ROOT, load_config, primary_benchmark, trading_days
 
 SEGMENTS = ("train", "validation")
+
+# Engine of record for gated trials (switched from Backtrader with the operator's OK on 2026-12-12).
+# Backtrader stays as an automatic cross-check: a seeded sample of configs per spec per cycle, plus every
+# config that passes all dev gates (checked before the final window opens and again on the final window).
+# Any divergence raises EngineDivergence and stops the cycle.
+ENGINE_OF_RECORD = fastengine.ENGINE_NAME
+CROSSCHECK_SAMPLE = 3
+CROSSCHECK_TOL_EQUITY_REL = 1e-9     # max relative difference of any equity value
+CROSSCHECK_TOL_TRADE_PNL = 1e-6      # max absolute difference of any trade's net PnL, in account currency
+CROSSCHECK_TOL_METRIC = 1e-6         # max absolute difference of Sharpe, return, max DD, win rate per segment
+
+
+class EngineDivergence(SystemExit):
+    pass
+
+
+def engine_record():
+    return {"of_record": fastengine.engine_info(), "cross_check_reference": engine.engine_info()}
+
+
+def run_engine(cfg, prices, template, params, end=None, cost_mult=1.0, delay_bars=0, cache=None):
+    """The engine of record. Same return dict as engine.run_backtest."""
+    return fastengine.run_backtest_fast(cfg, prices, template, params, end=end, cost_mult=cost_mult,
+                                        delay_bars=delay_bars, cache=cache)
+
+
+_METRIC_KEYS = ("sharpe", "total_return", "max_dd", "win_rate", "net_pnl_rel")
+
+
+def compare_runs(a, b, segments, td):
+    """a = Backtrader result, b = fast result. Returns a comparison dict with a match flag."""
+    c = crosscheck.compare(a, b)
+    worst = 0.0
+    seg = {}
+    for name, (s0, s1) in segments.items():
+        ma = metrics.segment_metrics(a["equity"], a["trades"], a["orders"], a["gross"], s0, s1, td=td)
+        mb = metrics.segment_metrics(b["equity"], b["trades"], b["orders"], b["gross"], s0, s1, td=td)
+        d = {}
+        for k in ("sharpe", "total_return", "max_dd", "win_rate"):
+            if k in ma and k in mb:
+                d[k] = abs(ma[k] - mb[k])
+                worst = max(worst, d[k])
+        d["trades_equal"] = ma.get("trades") == mb.get("trades")
+        seg[name] = {"bt": {k: ma.get(k) for k in ("sharpe", "total_return", "max_dd", "win_rate", "trades")},
+                     "fast": {k: mb.get(k) for k in ("sharpe", "total_return", "max_dd", "win_rate", "trades")},
+                     "abs_diff": d}
+    c["segments"] = seg
+    c["max_metric_abs_diff"] = worst
+    c["match"] = bool(c["same_trade_list"] and c["same_equity_dates"]
+                      and c["max_equity_rel_diff"] <= CROSSCHECK_TOL_EQUITY_REL
+                      and c["max_trade_pnl_abs_diff"] <= CROSSCHECK_TOL_TRADE_PNL
+                      and worst <= CROSSCHECK_TOL_METRIC
+                      and all(v["abs_diff"]["trades_equal"] for v in seg.values())
+                      and c["orders_bt"] == c["orders_fast"] and c["rejected_bt"] == c["rejected_fast"])
+    return c
+
+
+def crosscheck_configs(cfg, con, cycle, spec, params_list, variants, reason, prices, end, segments):
+    """Run Backtrader and the fast engine on the same bars and configs. Logs one append-only evaluation row.
+    Raises EngineDivergence on any mismatch."""
+    td = trading_days(cfg)
+    rows = []
+    for p in params_list:
+        for name, cmult, dl in variants:
+            a = engine.run_backtest(cfg, prices, spec["template"], p, end=end, cost_mult=cmult, delay_bars=dl)
+            b = run_engine(cfg, prices, spec["template"], p, end=end, cost_mult=cmult, delay_bars=dl)
+            c = compare_runs(a, b, segments, td)
+            c.update({"params": p, "variant": name})
+            rows.append(c)
+    ok = all(r["match"] for r in rows)
+    res = {"reason": reason, "engines": engine_record(), "all_match": ok, "n_runs": len(rows),
+           "tolerances": {"equity_rel": CROSSCHECK_TOL_EQUITY_REL, "trade_pnl_abs": CROSSCHECK_TOL_TRADE_PNL,
+                          "metric_abs": CROSSCHECK_TOL_METRIC, "trade_list": "exact"},
+           "max_equity_rel_diff": max(r["max_equity_rel_diff"] for r in rows) if rows else 0.0,
+           "max_metric_abs_diff": max(r["max_metric_abs_diff"] for r in rows) if rows else 0.0,
+           "rows": rows}
+    ledger.add_evaluation(con, cycle, spec["family_id"], spec["spec_hash"], "engine_crosscheck",
+                          {"reason": reason, "configs": params_list}, res)
+    if not ok:
+        bad = [(r["params"], r["variant"]) for r in rows if not r["match"]]
+        raise EngineDivergence(f"ENGINE DIVERGENCE ({reason}): fast engine and Backtrader disagree on {bad}. "
+                               "Cycle stopped. Nothing downstream was run.")
+    return res
+
+
+def crosscheck_sample(grid, spec_hash, k=CROSSCHECK_SAMPLE):
+    """Seeded, reproducible sample of grid configs. The seed is the spec hash, so it is fixed before any trial."""
+    import random
+    rng = random.Random(int(spec_hash[:16], 16))
+    idx = sorted(rng.sample(range(len(grid)), min(k, len(grid))))
+    return [grid[i] for i in idx]
 
 
 def seg(cfg, name):
@@ -32,8 +123,8 @@ def _run_one(args):
     for sym, df in prices.items():
         if len(df) and df.index.max() > pd.Timestamp(dev_end(cfg)):
             raise SystemExit(f"{sym} extends past validation end {dev_end(cfg)}")
-    r = engine.run_backtest(cfg, prices, template, params, end=dev_end(cfg), cost_mult=cost_mult, delay_bars=delay)
-    out = {}
+    r = run_engine(cfg, prices, template, params, end=dev_end(cfg), cost_mult=cost_mult, delay_bars=delay)
+    out = {"engine": fastengine.engine_info()}
     for name in SEGMENTS:
         a, b = seg(cfg, name)
         out[name] = metrics.segment_metrics(r["equity"], r["trades"], r["orders"], r["gross"], a, b, td=td)
@@ -67,6 +158,11 @@ def run_trials(cfg, con, cycle, spec, procs=3):
     with Pool(procs, maxtasksperchild=5) as pool:
         for params, out, path, wall, _ in pool.imap_unordered(_run_one, jobs):
             ledger.add_trial(con, cycle, fam, spec["spec_hash"], params, "dev", out, str(Path(path).relative_to(ROOT)), wall)
+    # Automatic Backtrader cross-check on a seeded sample of this grid (dev bars only).
+    prices = datamod.load_prices(cfg, end=dev_end(cfg))
+    segs = {n: seg(cfg, n) for n in SEGMENTS}
+    crosscheck_configs(cfg, con, cycle, spec, crosscheck_sample(grid, spec["spec_hash"]), [("base", 1.0, 0)],
+                       "seeded sample after trials", prices, dev_end(cfg), segs)
     return len(grid)
 
 
@@ -87,14 +183,14 @@ def dev_returns(path):
     return df["equity"].pct_change().dropna()
 
 
-def evaluate_dev(cfg, con, cycle, spec, trials, all_family_trial_sharpes, prices):
+def evaluate_dev(cfg, con, cycle, spec, trials, all_family_trial_sharpes, prices, prior_trial_sharpes=None):
     """Robustness evaluation of the already-selected config. These are evaluations, not new trials."""
     fam = spec["family_id"]
     sel = select_best(trials)
     params = sel["params"]
     ov = cfg["overfitting"]
     art = ROOT / "artifacts" / f"cycle{cycle:03d}" / fam / "robustness"
-    res = {"selected_params": params, "selected_trial_metrics": sel["metrics"]}
+    res = {"selected_params": params, "selected_trial_metrics": sel["metrics"], "engines": engine_record()}
 
     # stress runs (cost 2x, 3x, delay 1)
     stress = {}
@@ -112,7 +208,15 @@ def evaluate_dev(cfg, con, cycle, spec, trials, all_family_trial_sharpes, prices
                       for t in trials]
     n = len(trials)
     td = trading_days(cfg)
-    res["dsr"] = overfit.deflated_sharpe(r_dev.values, n, trial_sr_daily, td=td)
+    if prior_trial_sharpes:
+        # Honest multiple-testing count: earlier trials of the same idea on the same market and
+        # splits add to N and to the cross-trial Sharpe variance. The gate reads res["dsr"].
+        res["dsr_this_spec_only"] = overfit.deflated_sharpe(r_dev.values, n, trial_sr_daily, td=td)
+        all_sr = list(trial_sr_daily) + list(prior_trial_sharpes)
+        res["dsr"] = overfit.deflated_sharpe(r_dev.values, len(all_sr), all_sr, td=td)
+        res["dsr_accounting"] = {"this_spec_trials": n, "prior_trials": len(prior_trial_sharpes), "n_used": len(all_sr)}
+    else:
+        res["dsr"] = overfit.deflated_sharpe(r_dev.values, n, trial_sr_daily, td=td)
     pooled = all_family_trial_sharpes
     res["dsr_conservative"] = overfit.deflated_sharpe(r_dev.values, len(pooled), pooled, td=td)
     lo, hi = overfit.stationary_bootstrap_sharpe_ci(r_dev.values, ov["bootstrap"]["mean_block_len"],
@@ -198,6 +302,13 @@ def final_test(cfg, con, cycle, cand_spec):
     """Evaluate a frozen candidate spec on the locked final segment. Once per spec hash, enforced by the ledger."""
     cand_spec = specs.load_verified_spec(ROOT / "specs" / f"{cand_spec['family_id']}_{cand_spec['version']}.yaml")
     h = cand_spec["spec_hash"]
+    ov0 = cfg["overfitting"]
+    variants = [("base", 1.0, 0), ("cost_2x", 2.0, 0), ("cost_3x", 3.0, 0), ("delay_1", 1.0, ov0["delay_bars"])]
+    # Every gate-passing config is cross-checked on dev bars before the locked window is touched.
+    dev_prices = datamod.load_prices(cfg, end=dev_end(cfg))
+    crosscheck_configs(cfg, con, cycle, cand_spec, [cand_spec["selected_params"]], variants,
+                       "gate-passing config, dev bars, before final window", dev_prices, dev_end(cfg),
+                       {n: seg(cfg, n) for n in SEGMENTS})
     try:
         con.execute("INSERT INTO final_test_access(spec_hash,family_id,accessed_at,cycle,note) VALUES(?,?,?,?,?)",
                     (h, cand_spec["family_id"], ledger.now(), cycle, "final test accessed"))
@@ -212,9 +323,9 @@ def final_test(cfg, con, cycle, cand_spec):
     bench = primary_benchmark(cfg)
     art = ROOT / "artifacts" / f"cycle{cycle:03d}" / cand_spec["family_id"] / "final"
     art.mkdir(parents=True, exist_ok=True)
-    out = {"params": params, "spec_hash": h, "primary_benchmark": bench}
-    for name, cm, dl in [("base", 1.0, 0), ("cost_2x", 2.0, 0), ("cost_3x", 3.0, 0), ("delay_1", 1.0, ov["delay_bars"])]:
-        r = engine.run_backtest(cfg, prices, cand_spec["template"], params, cost_mult=cm, delay_bars=dl)
+    out = {"params": params, "spec_hash": h, "primary_benchmark": bench, "engines": engine_record()}
+    for name, cm, dl in variants:
+        r = run_engine(cfg, prices, cand_spec["template"], params, cost_mult=cm, delay_bars=dl)
         m = metrics.segment_metrics(r["equity"], r["trades"], r["orders"], r["gross"], fa, fb, td=td)
         out[name] = m
         pd.DataFrame({"equity": r["equity"], "gross": r["gross"]}).to_csv(art / f"{name}.csv")
@@ -226,6 +337,10 @@ def final_test(cfg, con, cycle, cand_spec):
                                                            ov["bootstrap"]["n_resamples"], ov["bootstrap"]["seed"],
                                                            ov["bootstrap"]["ci"], td=td)
             out["bootstrap_ci_info"] = {"lo": lo, "hi": hi, "note": "informational, not a gate"}
+    # Same config on the final window with Backtrader. Logged, and a mismatch stops before gates are scored.
+    out["final_window_crosscheck"] = {k: v for k, v in crosscheck_configs(
+        cfg, con, cycle, cand_spec, [params], variants, "gate-passing config, final window", prices, None,
+        {"final_test": (fa, fb)}).items() if k != "rows"}
     out["bench"] = {bench: metrics.passive_metrics(prices, bench, fa, fb, td=td),
                     "EW": metrics.passive_metrics(prices, "EW", fa, fb, td=td)}
     path = art / "final_evaluation.json"

@@ -1,0 +1,28 @@
+{
+ "note": "Pinned per-market gates_hash values, copied from the specs table in the ledger (cycles 1-4). A change to gates, splits, costs, overfitting settings or risk limits changes the hash and the dry-run preflight fails. Stricter checks must be added as new, separately versioned gates. us_etf (cycle 1) was pinned under formula v1. Commit e3cddba (cycle 2) added primary_benchmark and trading_days to the hash input (formula v2). Gate content is unchanged. crypto_intraday was added and pinned on 2026-12-12 before any cycle-5 trial.",
+ "source": "ledger/ledger.sqlite specs.gates_hash",
+ "markets": {
+  "cbi": {
+   "gates_hash": "3370a3badf1d41f37c581ca83e74a125947f0b6729140c98a2f12e8a27c51cd5",
+   "formula": "v2"
+  },
+  "crypto": {
+   "gates_hash": "a0e42df2924aa2c9596e010b301ba0411960e0a37159d2bb29d6cd58927eba5b",
+   "formula": "v2"
+  },
+  "futures": {
+   "gates_hash": "dc47726303822fba758cf2d02327db214dbae265046690370523d0ec37527ed2",
+   "formula": "v2"
+  },
+  "us_etf": {
+   "gates_hash": "87ca96846eb4dc4ce96b46a9de701b9c8af01b151293307201d62067942eda1c",
+   "formula": "v1"
+  },
+  "crypto_intraday": {
+   "gates_hash": "1754b9caa12729f3055689c2f8e9276d3c2a12dba0ef44445f0135d23e2f15a3",
+   "formula": "v2",
+   "pinned_at": "2026-12-12, before any cycle-5 trial",
+   "note": "Same gates D1-D10 and F1-F6, thresholds, splits, costs, overfitting settings and risk limits as crypto. Differs from the crypto hash only through primary_benchmark BTCUSDT (Binance symbol) instead of BTC-USD."
+  }
+ }
+}

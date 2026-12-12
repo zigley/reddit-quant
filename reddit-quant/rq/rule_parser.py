@@ -244,8 +244,18 @@ def jaccard(a, b):
     return len(a & b) / len(a | b) if a and b else 0.0
 
 
-def build_ideas(con, cycle, dup_threshold=0.6):
+def build_ideas(con, cycle, dup_threshold=0.6, post_ids=None):
+    """Parse posts into ideas. With post_ids, parse only those posts, never touch existing idea rows
+    (INSERT OR IGNORE), and check near-duplicates against the ideas already in the ledger."""
     posts = [dict(r) for r in con.execute("SELECT * FROM raw_posts ORDER BY score DESC")]
+    existing_tokens, existing_fams = [], set()
+    if post_ids is not None:
+        keep = set(post_ids)
+        for r in con.execute("SELECT i.idea_id, i.family_id, p.title, p.selftext FROM ideas i JOIN raw_posts p "
+                             "ON p.post_id = i.source_post_id"):
+            existing_tokens.append((r["idea_id"], _tokens(r["title"] + " " + r["selftext"])))
+            existing_fams.add(r["family_id"])
+        posts = [p for p in posts if p["post_id"] in keep]
     comments = {}
     for r in con.execute("SELECT * FROM raw_comments"):
         comments.setdefault(r["post_id"], []).append(dict(r))
@@ -261,7 +271,7 @@ def build_ideas(con, cycle, dup_threshold=0.6):
         if rec["injection"]:
             stats["injection_flagged"] += 1
     recs.sort(key=lambda x: -x[2])
-    seen_tokens, fam_first = [], {}
+    seen_tokens, fam_first = list(existing_tokens), {f: "existing" for f in existing_fams}
     for fam, (tpl, prior, _, _) in FAMILY_INFO.items():
         con.execute("INSERT OR IGNORE INTO families VALUES(?,?,?,?,?)",
                     (fam, fam, tpl, FAMILY_INFO[fam][2], ledger.now()))
@@ -288,7 +298,8 @@ def build_ideas(con, cycle, dup_threshold=0.6):
                "; " + ("mentions out-of-sample/forward" if rec["evidence"]["oos"] else "no OOS evidence in text")
         infra = "daily OHLCV from yfinance" if rec["timeframe"] != "intraday" else "intraday bars (unavailable)"
         cx = "low" if tpl else "high or not feasible in v1"
-        con.execute("""INSERT OR REPLACE INTO ideas VALUES(:idea_id,:family_id,:source_url,:source_post_id,:pub,:disc,
+        verb = "INSERT OR IGNORE" if post_ids is not None else "INSERT OR REPLACE"
+        con.execute(verb + """ INTO ideas VALUES(:idea_id,:family_id,:source_url,:source_post_id,:pub,:disc,
             :summary,:market,:tf,:says,:interp,:mods,:tests,:missing,:claimed,:evid,:obj,:infra,:cx,:why,:decay,
             :dup,:dupfam,:score,:breakdown,:flags)""",
                     {"idea_id": idea_id, "family_id": fam, "source_url": p["url"], "source_post_id": p["post_id"],
