@@ -1,0 +1,2 @@
+market,family,selected_params,train_sharpe,val_sharpe,val_cagr,val_max_dd,dsr,pbo,gates_passed,gates_total,final_sharpe,final_cagr,final_max_dd,status
+crypto_intraday,crypto_intraday.orb_ny_long,"{""atr_mult"": 3.5, ""range_minutes"": 45}",-1.7340286635730535,-1.5700814412587145,-0.13822131110590175,-0.2852548043508907,2.500614668643398e-11,0.0001554001554001554,1,10,,,,REJECTED

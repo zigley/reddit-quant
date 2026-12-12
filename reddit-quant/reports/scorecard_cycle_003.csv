@@ -1,0 +1,4 @@
+market,family,selected_params,train_sharpe,val_sharpe,val_cagr,val_max_dd,dsr,pbo,gates_passed,gates_total,final_sharpe,final_cagr,final_max_dd,status
+crypto,crypto.rsi_meanrev_v2,"{""rsi_entry"": 20, ""trend_n"": 100}",0.9896426708722772,0.07372701327765224,0.0025400244636462066,-0.04044224370576677,0.6459990715573394,0.21243201243201243,8,10,,,,REJECTED
+crypto,crypto.donchian_breakout,"{""entry_n"": 40, ""exit_n"": 20}",1.8301922113857378,0.04321773495355584,-0.032253256650945694,-0.45364811402313165,0.9929785445358946,0.5738927738927739,6,10,,,,REJECTED
+futures,futures.donchian_breakout,"{""entry_n"": 80, ""exit_n"": 20}",0.4390178787235201,0.6001490616554601,0.032467968181850715,-0.07674761647531658,0.8816987936435989,0.5866355866355867,6,10,,,,REJECTED
