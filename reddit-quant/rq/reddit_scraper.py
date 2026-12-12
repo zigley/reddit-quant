@@ -6,7 +6,10 @@ returned data is stored on every row as access_method:
   1. praw           needs REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET in the environment (read-only OAuth)
   2. public_json    old.reddit.com public .json endpoints with a proper User-Agent
   3. arctic_shift   third-party public archive of Reddit posts/comments (arctic-shift.photon-reddit.com).
-                    Used only when reddit.com refuses the machine. Disclosed in every report.
+                    Gated by reddit.arctic_shift_enabled (re-enabled by the operator on 2026-11-18 after cycle 3).
+                    Used only when earlier methods fail. Disclosed in every report.
+
+Ticker mention sentiment is a separate source: rq/apewisdom.py (primary, see config apewisdom).
 
 Rules:
   * rate limit about 1 request per 2 seconds, exponential backoff on 429/5xx
@@ -187,6 +190,36 @@ def fetch_arctic(cfg, sess, sub, keywords):
     return out
 
 
+def fetch_arctic_since(cfg, sess, sub, after, before=None, page_limit=100, max_pages=20):
+    """All posts in `sub` created at or after `after` (YYYY-MM-DD), oldest first, paginated by created_utc.
+    Low volume: one request per page, rate limited by the session."""
+    out, ts = [], ledger.now()
+    cursor = after
+    for _ in range(max_pages):
+        params = {"subreddit": sub, "after": cursor, "limit": page_limit, "sort": "asc"}
+        if before:
+            params["before"] = before
+        r = None
+        for attempt in range(4):
+            try:
+                r = sess.get(f"{ARCTIC}/posts/search", params=params)
+                break
+            except ValueError:  # HTTP 422 server-side timeout: wait, then ask for a smaller page
+                time.sleep(10 * (attempt + 1))
+                page_limit = max(25, page_limit // 2)
+                params["limit"] = page_limit
+        if r is None:
+            raise ValueError(f"HTTP 422 timeouts persisted for {sub} after {cursor}")
+        data = r.json().get("data") or []
+        if not data:
+            break
+        out += [norm_post(d, "arctic_shift", ts) for d in data]
+        if len(data) < page_limit:
+            break
+        cursor = str(int(data[-1]["created_utc"]))
+    return out
+
+
 def fetch_arctic_comments(cfg, sess, post, limit=100):
     r = sess.get(f"{ARCTIC}/comments/search", params={"link_id": f"t3_{post['post_id']}", "limit": limit})
     ts = ledger.now()
@@ -224,6 +257,10 @@ def run_scrape(cfg, con, cycle, out_dir=None):
                 for sub in rc["subreddits"]:
                     posts += fetch_public_json(cfg, sess, sub, rc["keywords"])
             elif method == "arctic_shift":
+                if not rc.get("arctic_shift_enabled", False):
+                    ledger.log_access(con, cycle, "arctic_shift", "-", "skipped",
+                                      "arctic_shift_enabled is false (ToS-gray, off by default)")
+                    continue
                 for sub in rc["subreddits"]:
                     posts += fetch_arctic(cfg, sess, sub, rc["keywords"])
             method_used = method

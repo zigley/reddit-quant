@@ -1,0 +1,120 @@
+kind: family
+family_id: futures.donchian_breakout
+version: v1
+template: donchian_breakout
+rules: Long when close exceeds the prior entry_n-day high. Exit when close is below
+  the prior exit_n-day low or on a close below entry - 3 ATR(14). Next-open fills.
+grid:
+  entry_n:
+  - 20
+  - 40
+  - 60
+  - 80
+  - 100
+  exit_n:
+  - 10
+  - 20
+  - 30
+  - 40
+  - 50
+fixed_params:
+  stop_atr: 3.0
+textbook_default_baseline:
+  entry_n: 60
+  exit_n: 30
+n_configs: 25
+universe:
+- ES=F
+- NQ=F
+- GC=F
+- ZN=F
+timeframe: 1d
+risk_limits:
+  max_drawdown: 0.25
+  max_gross_leverage: 1.0
+  max_risk_per_position: 0.02
+  max_position_concentration: 0.25
+  max_concurrent_positions: 5
+  shorts: disabled
+  derivatives: disabled
+costs:
+  commission_perc: 0.0001
+  slippage_perc: 0.0005
+  stress_multipliers:
+  - 2
+  - 3
+execution:
+  fill: next_bar_open
+  cheat_on_open: false
+splits:
+  train:
+  - '2005-01-01'
+  - '2016-12-31'
+  validation:
+  - '2017-01-01'
+  - '2020-12-31'
+  final_test:
+  - '2021-01-01'
+  - '2026-11-09'
+selection_rule: 'Within a family, the config with the highest TRAIN net Sharpe (base
+  costs) among the trial grid is selected. Validation and final test are never used
+  to select.
+
+  '
+market_id: futures
+primary_benchmark: ES=F
+trading_days: 252
+source_ideas:
+- idea_id: RQ-ctib4r
+  url: https://www.reddit.com/r/Daytrading/comments/ctib4r/tgt_trade_recap_done_by_11am_trading_400_share/
+  published: '2019-08-21'
+  author_params_as_extracted: {}
+- idea_id: RQ-zacvm2
+  url: https://www.reddit.com/r/algotrading/comments/zacvm2/agglomerative_clustering_adx_python_strategy_can/
+  published: '2022-12-02'
+  author_params_as_extracted: {}
+- idea_id: RQ-1u5knm1
+  url: https://www.reddit.com/r/algotrading/comments/1u5knm1/projected_qqq_recovery_versus_current/
+  published: '2026-06-14'
+  author_params_as_extracted:
+    breakout_n:
+    - 52
+- idea_id: RQ-1hocoqr
+  url: https://www.reddit.com/r/algotrading/comments/1hocoqr/struggling_with_frequent_fakeouts_in_my/
+  published: '2024-12-28'
+  author_params_as_extracted: {}
+- idea_id: RQ-lwklg3
+  url: https://www.reddit.com/r/Daytrading/comments/lwklg3/simple_trading_plan/
+  published: '2021-03-03'
+  author_params_as_extracted: {}
+- idea_id: RQ-bu0ry1
+  url: https://www.reddit.com/r/algotrading/comments/bu0ry1/trading_system_based_on_breakout_ema_and/
+  published: '2019-05-28'
+  author_params_as_extracted: {}
+- idea_id: RQ-1teffgc
+  url: https://www.reddit.com/r/algotrading/comments/1teffgc/pinescript_adaptive_supertrend_indicator_open/
+  published: '2026-05-16'
+  author_params_as_extracted: {}
+- idea_id: RQ-1vzy6ib
+  url: https://www.reddit.com/r/Daytrading/comments/1vzy6ib/first_day_trading_in_awhile_trade_review_and_new/
+  published: '2026-08-27'
+  author_params_as_extracted: {}
+- idea_id: RQ-1gyc41y
+  url: https://www.reddit.com/r/Daytrading/comments/1gyc41y/breakout_strategy/
+  published: '2024-11-23'
+  author_params_as_extracted: {}
+- idea_id: RQ-1hfqgak
+  url: https://www.reddit.com/r/Daytrading/comments/1hfqgak/psychological_resistance_at_whole_dollar_and_half/
+  published: '2024-12-16'
+  author_params_as_extracted: {}
+config_version: 2
+gates_hash: dc47726303822fba758cf2d02327db214dbae265046690370523d0ec37527ed2
+data_manifest_hash: e70e84048d143b2e24710aa8f7748f63916e1f106ba9ccb36f295700018f8517
+labels: retrospective, PROVISIONAL config
+cycle: 3
+dsr_accounting:
+  gate_n: 25
+  prior_trials: []
+  pooled_market_n_all_time: 100
+  note: N counts earlier trials of the same idea on the same market and splits
+spec_hash: 36d5e3518c8e1f73144dc00bee9db66e4deca15a7fcbc0a2c76af3417d13b0d6

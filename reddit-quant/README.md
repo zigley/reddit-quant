@@ -27,7 +27,8 @@ prices yourself and let a cycle create the ledger.
 ```
 config.yaml            provisional config plus pre-registered gates (committed before any trial)
 run_cycle.py           one full cycle: data check, scrape, parse, rank, freeze, trials, gates, final test, report
-rq/reddit_scraper.py   PRAW -> public JSON -> Arctic Shift archive; drops author fields; rate limited
+rq/reddit_scraper.py   idea scrape: PRAW -> public JSON (Arctic Shift off by default, ToS-gray)
+rq/apewisdom.py        primary Reddit ticker-sentiment source (ApeWisdom, free, no key)
 rq/rule_parser.py      regex rule extraction, dedupe into families, testability ranking
 rq/ledger.py           SQLite ledger (append-only for trials, evaluations, gates, status, specs, final-test log)
 rq/specs.py            versioned YAML specs with sha256, written read-only, verified before every run
@@ -38,8 +39,8 @@ rq/research.py         trials, robustness evaluation, dev and final gates, once-
 rq/champion.py         champion, challenger, rejected status; no path to live
 rq/scorecard.py        scorecard CSV and markdown, section 13 cycle report
 rq/broker_alpaca.py    disabled Alpaca paper stub (no keys requested, no network calls)
-tests/                 engine, ledger lock, and multi-market tests
-data/                  price manifests only in this public tree (data/manifest.json and data/manifests/). Download CSVs locally. Reddit JSONL is never committed
+tests/                 engine, ledger lock, multi-market, and ApeWisdom tests
+data/                  price manifests only in this public tree (data/manifest.json and data/manifests/). Download CSVs locally. Reddit JSONL and ApeWisdom cache (data/cache/) are never committed
 specs/                 frozen specs
 artifacts/             created at runtime (gitignored)
 ledger/                created at runtime, SQLite gitignored
@@ -55,6 +56,7 @@ pip install backtrader yfinance pandas numpy scipy praw pyyaml requests matplotl
 python tests/test_engine.py          # verifies next-open fills, 5 bps slippage, 1 bp commission, delay, DSR/PBO math
 python tests/test_ledger_locks.py    # verifies append-only tables and the one-shot final test lock
 python tests/test_markets.py         # market overlays, isolated trial counts, D10/F5 use the market benchmark
+python tests/test_apewisdom.py       # ApeWisdom URL, normalize, pagination, cache, and rate-limit tests
 ```
 
 Download prices (adjusted daily bars, manifest with retrieval time and SHA256 per file):
@@ -97,13 +99,36 @@ Example cron (not installed; the operator handles scheduling):
 0 6 * * 0 cd /path/to/reddit-quant && .venv/bin/python run_cycle.py --cycle $(date +\%G\%V) >> logs/cron.log 2>&1
 ```
 
+## Reddit sentiment (ApeWisdom)
+
+Ticker mention sentiment comes from ApeWisdom (`https://apewisdom.io/api`), which is free and needs no API key.
+It is the primary Reddit sentiment source in `config.yaml`. Official Reddit (PRAW) stays optional for the
+separate idea-scrape path if keys ever arrive. Arctic Shift stays off by default because of a ToS-gray area.
+
+Pull current mention ranks (writes raw JSON and a normalized CSV under `data/cache/`):
+
+```bash
+source .venv/bin/activate
+python -m rq.apewisdom
+python tests/test_apewisdom.py
+```
+
+ApeWisdom refreshes about every 30 minutes. A pull every 30-60 minutes during market hours is enough.
+No scheduler is installed. The operator handles scheduling if one is wanted.
+
+Filters used: `all-stocks`, `wallstreetbets`, `stocks`, `pennystocks`. Requests are at most one every 2 seconds,
+with retries, backoff, a 30-second timeout, and a clear User-Agent. `pennystocks` is tracked on the methodology
+page but is not on the short official filter list, so a missing filter is skipped and reported rather than failing the pull.
+
+Short tickers such as HR, IT, AM, and PR can be word collisions, not reliable ticker mentions.
+
 ## Reddit access and credentials
 
 `reddit_scraper.py` tries, in order:
 
 1. PRAW, if `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET` are set.
 2. Public JSON on old.reddit.com with a proper User-Agent, about 1 request per 2 seconds, exponential backoff.
-3. Arctic Shift, a third-party public archive of Reddit posts and comments, used only if reddit.com refuses the machine.
+3. Arctic Shift, only if `reddit.arctic_shift_enabled` is true (off by default, ToS-gray).
 
 To add Reddit API credentials: create a "script" app at https://www.reddit.com/prefs/apps, then
 
@@ -139,3 +164,31 @@ Author fields are dropped at ingest.
 ## License
 
 MIT. See `LICENSE`.
+
+## What changed in upgrade-10x (2026-12-12)
+
+Branch upgrade-10x. Gates, splits, costs and risk limits of existing markets are unchanged. Full write-up: reports/upgrade_10x.md. Cycle 5 (below) is the first cycle run on this branch.
+
+- One command for everything: python -m rq (test, run-cycle --dry-run, crosscheck, bench, forward, intraday-fetch, intraday-report, validate-report, rules-scan, dashboard). run-cycle without --dry-run refuses to run.
+- rq/intraday.py: Binance public kline archive loader. sha256 checked against Binance's CHECKSUM files, UTC stamps, ms and us units handled, as_of filter so a bar is only visible after it closes, gap report. Cache in data/intraday/binance_spot/ (gitignored). The manifest is committed.
+- rq/rules.py and rq/rulesim.py: rules-v2 grammar. Trend-change exits (MA cross down, close below MA, RSI above), ATR fixed and trailing stops, time stop, percent stop and target, opening-range breakout with session times and IANA time zones (DST safe), session-close exit. Text extraction from Reddit posts with regexes only.
+- rq/fastengine.py: numpy indicators plus a lean bar loop that reproduces the Backtrader engine. It matched Backtrader on 105 of 105 cross-check runs and is about 25x faster.
+- Engine switch (operator OK, 2026-12-12): the fast engine is now the engine of record for gated trials (rq/research.py run_engine). Backtrader runs automatically as a cross-check on a sample of 3 configs per spec (seeded by the spec hash) after each trial batch, and on every config that passes all dev gates, on dev bars before the final window opens and again on the final window. Trade lists must match exactly. Equity must match within 1e-9 relative, trade PnL within 1e-6 and segment metrics within 1e-6. Any miss raises EngineDivergence and stops the cycle. Each check is an append-only engine_crosscheck row in the evaluations table. New trial rows carry the engine name, version and source sha256 in metrics_json.
+- rq/forward.py: shadow forward tracker. It runs each dev-evaluated frozen spec on bars after its freeze date and appends to ledger/forward.sqlite (append-only). No orders. Not a gate.
+- rq/validation.py: walk-forward and purged k-fold selection reports, and a cumulative multiple-testing counter. Reporting only.
+- rq/gate_registry.json: pinned per-market gate hashes. The dry run fails if any hash drifts. Cycle-1 us_etf specs use the original hash formula (see the report).
+- requirements.txt pins, a fuller .gitignore, pytest suite (54 tests), static dashboard at reports/dashboard.html, docs/free_intraday_data.md.
+
+Set up and check:
+
+    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+    .venv/bin/python -m rq test
+    .venv/bin/python -m rq run-cycle --dry-run
+
+## Cycle 5: crypto intraday ORB (2026-12-12)
+
+The operator approved it on 2026-12-12. Report: reports/cycle_005.md. Runner: run_cycle5.py (stages freeze, trials, dev, final, report, forward).
+
+- New market crypto_intraday: Binance spot 5m BTCUSDT and ETHUSDT, the daily crypto splits and costs, gates_hash pinned in rq/gate_registry.json before any trial.
+- rq/intraday_research.py is the intraday research path (rules-v2 rule sets on point-in-time archive bars, rq/rulesim.py as the engine of record). rq/orb_bt.py is an independent Backtrader version used as the cross-check.
+- Result: no strategy met the acceptance criteria. The selected config failed 9 of 10 dev gates and the final window was not opened.

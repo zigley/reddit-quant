@@ -1,0 +1,2 @@
+market,family,selected_params,train_sharpe,val_sharpe,val_cagr,val_max_dd,dsr,pbo,gates_passed,gates_total,final_sharpe,final_cagr,final_max_dd,status
+crypto,crypto.bollinger_meanrev,"{""bb_n"": 10, ""bb_std"": 2.0}",0.7446611800181381,-0.00667396795392489,-0.003720914473733905,-0.0977722803257911,0.4531613552527942,0.44087024087024085,5,10,,,,REJECTED

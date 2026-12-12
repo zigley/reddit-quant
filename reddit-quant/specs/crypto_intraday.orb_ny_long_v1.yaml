@@ -1,0 +1,160 @@
+kind: family
+family_id: crypto_intraday.orb_ny_long
+version: v1
+template: orb_ny_long_atr_trail
+rules: New York session long opening-range breakout on 5m bars. Session 09:30 to 16:00
+  America/New_York, Monday to Friday, DST handled by IANA tz. The opening range is
+  the high of the session bars that open in the first range_minutes. Enter long at
+  the next 5m open when a bar closes above that high, at most once per session, only
+  while at least 2 session bars remain. Exit at the next open when a close is below
+  an ATR(14) trailing stop (starts at entry price - atr_mult x ATR at the signal bar,
+  then ratchets up to close - atr_mult x ATR after each close that does not breach
+  it), or on the second-to-last session bar so the exit fills by the last session
+  bar open (flat every night).
+rule_set_template:
+  grammar: rules-v2
+  timeframe: 5m
+  entry_logic: all
+  entry:
+  - type: orb_breakout
+    range_minutes: 30
+    side: long
+    buffer_bps: 0.0
+    max_entries_per_session: 1
+  exit:
+  - type: atr_trailing_stop
+    n: 14
+    mult: 2.5
+  - type: session_close
+    bars_before: 1
+  session:
+    tz: America/New_York
+    open: 09:30
+    close: '16:00'
+    days:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+  sizing:
+    fraction: 0.5
+grid:
+  range_minutes:
+  - 5
+  - 15
+  - 30
+  - 45
+  - 60
+  atr_mult:
+  - 1.5
+  - 2.0
+  - 2.5
+  - 3.0
+  - 3.5
+fixed_params:
+  atr_n: 14
+  session:
+    tz: America/New_York
+    open: 09:30
+    close: '16:00'
+    days:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+  sleeve_fraction: 0.5
+  max_entries_per_session: 1
+  session_close_bars_before: 1
+textbook_default_baseline:
+  range_minutes: 30
+  atr_mult: 2.5
+n_configs: 25
+universe:
+- BTCUSDT
+- ETHUSDT
+timeframe: 5m
+risk_limits:
+  max_drawdown: 0.25
+  max_gross_leverage: 1.0
+  max_risk_per_position: 0.02
+  max_position_concentration: 0.25
+  max_concurrent_positions: 5
+  shorts: disabled
+  derivatives: disabled
+costs:
+  commission_perc: 0.001
+  slippage_perc: 0.001
+  stress_multipliers:
+  - 2
+  - 3
+execution:
+  fill: next_bar_open
+  cheat_on_open: false
+splits:
+  train:
+  - '2018-09-01'
+  - '2021-12-31'
+  validation:
+  - '2022-01-01'
+  - '2023-12-31'
+  final_test:
+  - '2024-01-01'
+  - '2026-11-09'
+selection_rule: 'Within a family, the config with the highest TRAIN net Sharpe (base
+  costs) among the trial grid is selected. Validation and final test are never used
+  to select.
+
+  '
+market_id: crypto_intraday
+primary_benchmark: BTCUSDT
+trading_days: 365
+config_version: 2
+gates_hash: 1754b9caa12729f3055689c2f8e9276d3c2a12dba0ef44445f0135d23e2f15a3
+data_manifest_hash: f80ffd1f6ecfcd7773c8673ad5f62718df0595cd09c56e14bf459d299656edb2
+engine_of_record:
+  name: rulesim
+  version: 1.0.0
+  grammar: rules-v2
+  source_sha256: 13314ff44bb71c6b36b7896a4995031a1c010a5b32a42e9f692aa33f6d297d09
+  covers:
+  - rq/rulesim.py
+  - rq/rules.py
+  - intraday_research.rule_set
+  - intraday_research.simulate
+labels: retrospective, PROVISIONAL config
+cycle: 5
+source_ideas:
+- idea_id: RQ-jju357
+  url: https://www.reddit.com/r/algotrading/comments/jju357/easiest_strategy_for_getting_started/
+  published: '2020-10-28'
+  author_params_as_extracted: {}
+- idea_id: RQ-1xx915q
+  url: https://www.reddit.com/r/Daytrading/comments/1xx915q/my_18_year_old_friend_claims_they_will_be_a/
+  published: '2026-11-15'
+  author_params_as_extracted: {}
+- idea_id: RQ-qv09hg
+  url: https://www.reddit.com/r/algotrading/comments/qv09hg/anybody_running_a_linear_regression_model/
+  published: '2021-11-16'
+  author_params_as_extracted: {}
+- idea_id: RQ-1xwewfs
+  url: https://www.reddit.com/r/Daytrading/comments/1xwewfs/which_orb_is_the_best/
+  published: '2026-11-14'
+  author_params_as_extracted: {}
+dsr_accounting:
+  gate_n: 25
+  pooled_crypto_daily_prior_trials: 150
+  note: D2 uses N = 25. Pooled DSR with every crypto daily trial is reported, not
+    gated.
+crosscheck:
+  reference: rq/orb_bt.py (Backtrader)
+  sample_size: 3
+  sample_seed: first 16 hex digits of this spec hash
+  tolerances:
+    equity_rel: 1.0e-09
+    trade_pnl_abs: 1.0e-06
+    trade_list: exact
+pre_trial_engine_check: synthetic random-walk bars only (tests/test_intraday_research.py).
+  No backtest of this rule set ran on real bars before this freeze.
+spec_hash: c729a24ff247f09506a72a822557de0c73384aae00d6c7e62b213fb5884f5606

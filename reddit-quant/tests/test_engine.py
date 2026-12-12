@@ -11,38 +11,6 @@ from rq import engine, metrics, overfit
 from rq.config import load_config
 
 
-def synthetic_prices(cfg, start="2005-01-01", end="2012-12-31"):
-    """In-memory OHLCV for the configured universe. Used so engine tests do not
-    need downloaded price CSVs.
-
-    The path is a piecewise trend (down, up, down, up) plus a small regular
-    dip, so SMA crosses stay stable under a 1-bar delay and RSI still fires.
-    """
-    idx = pd.bdate_range(start, end)
-    n = len(idx)
-    t = np.arange(n, dtype=float)
-    base = np.full(n, 90.0)
-    base = np.where(t < 250, 90.0, base)
-    base = np.where((t >= 250) & (t < 700), 90.0 + 0.15 * (t - 250), base)
-    peak = 90.0 + 0.15 * (700 - 250)
-    base = np.where((t >= 700) & (t < 1100), peak - 0.15 * (t - 700), base)
-    trough = peak - 0.15 * (1100 - 700)
-    base = np.where(t >= 1100, trough + 0.12 * (t - 1100), base)
-    # modest 20-day dip so RSI mean-reversion can enter
-    base = base + 2.5 * np.sin(2 * np.pi * t / 20)
-    out = {}
-    for i, sym in enumerate(cfg["universe"]):
-        close = base + i * 2.0
-        open_ = close
-        high = close + 0.5
-        low = close - 0.5
-        out[sym] = pd.DataFrame(
-            {"Open": open_, "High": high, "Low": low, "Close": close, "Volume": 1e6},
-            index=idx,
-        )
-    return out
-
-
 class Scripted(bt.Strategy):
     def __init__(self):
         self.n = 0
@@ -93,7 +61,8 @@ def test_next_open_and_costs():
 
 def test_delay_changes_fill():
     cfg = load_config()
-    pr = synthetic_prices(cfg, end="2012-12-31")
+    from rq import data
+    pr = data.load_prices(cfg, end="2012-12-31")
     a = engine.run_backtest(cfg, pr, "sma_cross", engine.TEMPLATES["sma_cross"]["default"], end="2012-12-31")
     b = engine.run_backtest(cfg, pr, "sma_cross", engine.TEMPLATES["sma_cross"]["default"], end="2012-12-31",
                             delay_bars=1)
@@ -106,7 +75,8 @@ def test_delay_changes_fill():
 
 def test_risk_caps():
     cfg = load_config()
-    pr = synthetic_prices(cfg, end="2012-12-31")
+    from rq import data
+    pr = data.load_prices(cfg, end="2012-12-31")
     r = engine.run_backtest(cfg, pr, "rsi_meanrev", engine.TEMPLATES["rsi_meanrev"]["default"], end="2012-12-31")
     assert r["gross"].max() <= 1.0 + 0.05, r["gross"].max()   # small allowance for next-open gaps
     conc = {}

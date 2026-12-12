@@ -1,6 +1,6 @@
 """Alpaca PAPER adapter stub. Disabled. It places no orders and makes no network calls.
 
-To use it later, the operator would set ALPACA_PAPER_KEY and ALPACA_PAPER_SECRET himself and flip
+To use it later, the operator would set ALPACA_PAPER_KEY and ALPACA_PAPER_SECRET and flip
 broker.enabled in config. This module never asks for keys and refuses non-paper endpoints.
 """
 import os

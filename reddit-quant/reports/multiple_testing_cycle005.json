@@ -1,0 +1,102 @@
+{
+ "cycles": [
+  {
+   "cycle": 1,
+   "families": 3,
+   "trials_this_cycle": 75,
+   "by_market_this_cycle": {
+    "us_etf": 75
+   },
+   "cumulative_by_market": {
+    "us_etf": 75
+   },
+   "cumulative_all": 75,
+   "final_windows_opened_this_cycle": []
+  },
+  {
+   "cycle": 2,
+   "families": 9,
+   "trials_this_cycle": 225,
+   "by_market_this_cycle": {
+    "cbi": 75,
+    "crypto": 75,
+    "futures": 75
+   },
+   "cumulative_by_market": {
+    "us_etf": 75,
+    "cbi": 75,
+    "crypto": 75,
+    "futures": 75
+   },
+   "cumulative_all": 300,
+   "final_windows_opened_this_cycle": [
+    "cbi.sma_cross"
+   ]
+  },
+  {
+   "cycle": 3,
+   "families": 3,
+   "trials_this_cycle": 75,
+   "by_market_this_cycle": {
+    "crypto": 50,
+    "futures": 25
+   },
+   "cumulative_by_market": {
+    "us_etf": 75,
+    "cbi": 75,
+    "crypto": 125,
+    "futures": 100
+   },
+   "cumulative_all": 375,
+   "final_windows_opened_this_cycle": []
+  },
+  {
+   "cycle": 4,
+   "families": 1,
+   "trials_this_cycle": 25,
+   "by_market_this_cycle": {
+    "crypto": 25
+   },
+   "cumulative_by_market": {
+    "us_etf": 75,
+    "cbi": 75,
+    "crypto": 150,
+    "futures": 100
+   },
+   "cumulative_all": 400,
+   "final_windows_opened_this_cycle": []
+  },
+  {
+   "cycle": 5,
+   "families": 1,
+   "trials_this_cycle": 25,
+   "by_market_this_cycle": {
+    "crypto_intraday": 25
+   },
+   "cumulative_by_market": {
+    "us_etf": 75,
+    "cbi": 75,
+    "crypto": 150,
+    "futures": 100,
+    "crypto_intraday": 25
+   },
+   "cumulative_all": 425,
+   "final_windows_opened_this_cycle": []
+  }
+ ],
+ "total_dev_trials": 425,
+ "by_market": {
+  "us_etf": 75,
+  "cbi": 75,
+  "crypto": 150,
+  "futures": 100,
+  "crypto_intraday": 25
+ },
+ "final_test_accesses": [
+  {
+   "cycle": 2,
+   "family_id": "cbi.sma_cross"
+  }
+ ],
+ "expected_max_sharpe_note": "Under pure noise the best of N trials has an expected Sharpe that grows with sqrt(2 ln N). DSR in the gates already uses N per family. This counter shows the family-wide and market-wide totals."
+}

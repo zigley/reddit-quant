@@ -1,5 +1,6 @@
 """Scorecard (CSV + markdown) and the section-13 cycle report. Every number comes from the ledger/artifacts."""
 import csv
+import re
 import json
 from pathlib import Path
 
@@ -171,8 +172,8 @@ def build_report(cfg, con, cycle, ctx):
           f"({ctx['scrape']['comments']} comments) retrieved via {ctx['scrape']['method']}; {ctx['parse']['ideas']} strategy-like posts "
           f"parsed into ideas ({ctx['parse']['duplicates']} near-duplicates), across {len({i['family_id'] for i in ideas})} families.")
     if markets_ctx:
-        A(f"- Markets this cycle (each is its own universe, with its own 25-trial budget and DSR N=25 / pooled N=75): "
-          + ", ".join(market_names) + ".")
+        A(ctx.get("markets_line") or (f"- Markets this cycle (each is its own universe, with its own 25-trial budget and DSR N=25 / pooled N=75): "
+          + ", ".join(market_names) + "."))
         bits = []
         for mid, mc in markets_ctx.items():
             n_s = sum(1 for r in recs if r["market"] == mid and r["final"])
@@ -192,10 +193,12 @@ def build_report(cfg, con, cycle, ctx):
         A(f"- Ready for paper trading: yes, {', '.join(c['family'] for c in champs)}, subject to the operator confirming the provisional config.")
     else:
         A("- Ready for paper trading: no. No qualifying champion.")
-    A("- Uncertain: Reddit rules are mostly incomplete, so each family test is our interpretation of a textbook version, "
+    A(ctx.get("uncertain_line") or ("- Uncertain: Reddit rules are mostly incomplete, so each family test is our interpretation of a textbook version, "
       "not a replication of one author's exact rule. Reddit access was through a third-party archive (see F). "
-      "Split choice, costs and all risk limits are provisional.")
+      "Split choice, costs and all risk limits are provisional."))
     A("")
+    for line in ctx.get("preface") or []:
+        A(line)
 
     A("## A. Discovery table")
     A("")
@@ -205,7 +208,7 @@ def build_report(cfg, con, cycle, ctx):
     # also map bare family names to namespaced status for display
     bare_status = {}
     for r in recs:
-        bare = r["family"].split(".", 1)[-1]
+        bare = re.sub(r"_v\d+$", "", r["family"].split(".", 1)[-1])
         bare_status.setdefault(bare, []).append(f"{r['family']}: {r['status']['status'] if r['status'] else ''}")
     shown = 0
     for i in uniq:

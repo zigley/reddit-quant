@@ -40,7 +40,7 @@ data:                          # PROVISIONAL
   adjust: auto_adjust_true     # split and dividend adjusted; adjusted history can change retroactively
   start: "2005-01-01"
   end: "2026-11-09"            # last completed session at time of cycle 1
-backtest_engine: backtrader    # PROVISIONAL
+backtest_engine: fastengine    # engine of record for gated trials from 2026-12-12 (operator OK). Backtrader is the automatic cross-check (rq/research.py)
 storage:                       # PROVISIONAL
   sqlite: ledger/ledger.sqlite
   artifacts: artifacts/
@@ -124,13 +124,37 @@ reddit:
   subreddits: [algotrading, Daytrading]
   user_agent: "reddit-quant-research/0.1 (read-only research script)"
   rate_limit_seconds: 2.0
+  # Idea-scrape access order. Official PRAW is used if REDDIT_CLIENT_ID/SECRET are set.
+  # Arctic Shift (third-party public archive) was off from commit 03f2f9c because of a ToS-gray area.
+  # The operator approved turning it back on as a discovery source on 2026-11-18, after cycle 3.
+  # It is used only when PRAW and public JSON fail, at about 1 request per 2 seconds.
   method_order: [praw, public_json, arctic_shift]
+  arctic_shift_enabled: true    # approved by the operator 2026-11-18 (after cycle 3)
   min_score: 3
   min_selftext_chars: 300
   max_posts_for_comments: 60
   keywords: [RSI, "mean reversion", "moving average", breakout, momentum, "Bollinger", IBS, "backtest", "sector rotation", "trend following"]
   year_from: 2019
   year_to: 2026
+  sentiment:
+    primary: apewisdom   # ticker mention counts, not raw posts (see apewisdom block)
+
+# Primary Reddit sentiment source. Free, no API key. Docs: https://apewisdom.io/api
+# Refreshes about every 30 minutes. Research only. Suggested cadence: every 30-60 minutes
+# during market hours. No scheduler is installed.
+apewisdom:
+  enabled: true
+  base_url: "https://apewisdom.io/api/v1.0"
+  filters:
+    - all-stocks
+    - wallstreetbets
+    - stocks
+    - pennystocks          # tracked per https://apewisdom.io/methodology, not listed on the short API filter list
+  rate_limit_seconds: 2.0  # floor is 2.0 in code
+  timeout_seconds: 30
+  max_pages: null          # fetch every page (100 rows each)
+  user_agent: "reddit-quant-research/0.1 (ApeWisdom sentiment pull; +https://github.com/zigley/reddit-quant)"
+  cache_dir: data/cache
 
 # ---------------------------------------------------------------------------
 # Cycle 2 markets. Each market is its own research universe: its own trial
@@ -273,3 +297,136 @@ markets:
     idea_match:
       claimed_markets: [futures]
       text_regex: "\\bfutures?\\b|e-mini|\\bmes\\b|\\bmnq\\b|crude oil future|gold future|treasury future|es=f|nq=f|cl=f|gc=f|zn=f"
+
+  crypto_intraday:
+    market: crypto intraday (BTCUSDT and ETHUSDT spot, 5m bars, Binance public archive)
+    universe:
+      - BTCUSDT
+      - ETHUSDT
+    primary_benchmark: BTCUSDT
+    align_calendars: true
+    timeframe: 5m
+    data:
+      source: binance_public_archive   # data.binance.vision spot monthly klines, sha256 verified
+      adjust: none                     # spot pairs, no splits or dividends
+      start: "2019-01-01"
+      end: "2026-11-09"
+    costs:
+      commission_perc: 0.0010   # same as crypto daily, per fill
+      slippage_perc: 0.0010     # same as crypto daily, per fill
+      stress_multipliers: [2, 3]
+    metrics:
+      sharpe_rf: 0.0
+      trading_days: 365         # daily-sampled equity, 7-day calendar
+    splits:
+      train: ["2018-09-01", "2021-12-31"]
+      validation: ["2022-01-01", "2023-12-31"]
+      final_test: ["2024-01-01", "2026-11-09"]
+    benchmarks:
+      - BTCUSDT buy-and-hold (daily close of 5m bars)
+      - equal-weight BTCUSDT and ETHUSDT (daily rebalanced, zero cost)
+      - same-family baseline (textbook default config of the family, grid centre)
+
+# ---------------------------------------------------------------------------
+# Cycle 3 pre-registration. Written and committed BEFORE any cycle-3 trial.
+# Gate thresholds, splits, costs, risk limits and the overfitting settings are
+# NOT changed: cycle 3 resolves each market exactly as cycle 2 did, so every
+# cycle-3 spec carries the same per-market gates_hash as cycle 2.
+#
+# Market choice: only markets whose locked final window has never been opened.
+#   crypto  : no final-test access yet (fresh window 2024-01-01 to 2026-11-09)
+#   futures : no final-test access yet (fresh window 2021-01-01 to 2026-11-09)
+#   cbi     : excluded. Its final window was opened once in cycle 2 (cbi.sma_cross_v1-selected).
+#
+# Family choice rule (fixed before trials):
+#   1. Lead family: crypto.rsi_meanrev_v2, a new spec family for the cycle-2 lead idea.
+#      Template rsi_meanrev_v2 (rq/engine.py): RSI period fixed at 5, grid rsi_entry
+#      [15,20,25,30,35] x trend_n [50,100,150,200,250], exit RSI > 60 or 10 bars or 3 ATR stop.
+#      The grid was designed after seeing cycle-2 v1 results (summary only), so it is NOT
+#      independent evidence. To count that honestly, D2 for this family uses
+#      N = 50 (25 cycle-2 crypto.rsi_meanrev trials + 25 v2 trials) and the cross-trial
+#      Sharpe variance of all 50. The 0.95 threshold is unchanged. The N=25 figure is reported too.
+#   2. One more family per fresh market: the highest-ranked eligible family from the cached
+#      Reddit idea ranking (cycle-2 per-market ranking, same formula) that has not been tested in
+#      that market and whose 25-config grid is valid for the universe.
+#        crypto : donchian_breakout (next untested after rsi_meanrev, xs_momentum, sma_cross)
+#        futures: xs_momentum ranks higher but its top_n grid [1..5] is degenerate on a
+#                 4-symbol universe (top_n 4 and 5 are identical), so donchian_breakout is used.
+#   Pooled DSR (reported, not a gate) counts every trial ever run on the market:
+#   crypto 75 (cycle 2) + 50 (cycle 3) = 125, futures 75 + 25 = 100.
+#
+# Reddit discovery: the committed reddit block is used as is (PRAW, then public JSON).
+# Arctic Shift stays disabled (arctic_shift_enabled: false, set in commit 03f2f9c). If both
+# methods fail, cycle 3 reuses the cached ideas and says so in the report.
+# ---------------------------------------------------------------------------
+cycle3:
+  markets: [crypto, futures]
+  families:
+    - {market: crypto, family_id: crypto.rsi_meanrev_v2, template: rsi_meanrev_v2, idea_family: rsi_meanrev,
+       prior_trials_from: [crypto.rsi_meanrev], dsr_n: 50}
+    - {market: crypto, family_id: crypto.donchian_breakout, template: donchian_breakout, idea_family: donchian_breakout,
+       prior_trials_from: [], dsr_n: 25}
+    - {market: futures, family_id: futures.donchian_breakout, template: donchian_breakout, idea_family: donchian_breakout,
+       prior_trials_from: [], dsr_n: 25}
+  pooled_dsr_n: {crypto: 125, futures: 100}
+
+# ---------------------------------------------------------------------------
+# Cycle 4 pre-registration. Written and committed BEFORE any cycle-4 trial.
+# The operator approved on 2026-11-18 10:02 MT: "Run cycle 4 now with Bollinger dip-buying on crypto."
+# Gate thresholds, splits, costs, risk limits and overfitting settings are NOT changed.
+# The spec must carry the crypto gates_hash used in cycles 2 and 3 (a0e42df2...).
+#
+# One family: crypto.bollinger_meanrev, template bollinger_meanrev exactly as in rq/engine.py
+# since cycle 1 (grid bb_n [10,15,20,25,30] x bb_std [1.5,2.0,2.5,3.0,3.5], close > SMA(200),
+# exit at the middle band, after 10 bars, or on a 3 ATR stop). The grid was not changed and was
+# not tuned on any crypto result. It was chosen because it is the last untested eligible family
+# in the crypto ranking (cached ideas plus the 2026-11-18 Arctic Shift pull).
+#
+# DSR accounting: the grid itself is not informed by prior results, so the D2 gate uses N = 25
+# as the config states. The choice to test this family came after five crypto families failed,
+# so the pooled DSR counts every crypto trial ever run: 125 earlier + 25 = 150. It is reported
+# next to the gate, not used as the gate.
+# The crypto final window (2024-01-01 to 2026-11-09) has never been opened.
+# ---------------------------------------------------------------------------
+cycle4:
+  markets: [crypto]
+  families:
+    - {market: crypto, family_id: crypto.bollinger_meanrev, template: bollinger_meanrev, idea_family: bollinger_meanrev,
+       prior_trials_from: [], dsr_n: 25}
+  pooled_dsr_n: {crypto: 150}
+
+# ---------------------------------------------------------------------------
+# Cycle 5 pre-registration. Written and committed BEFORE any cycle-5 trial.
+# The operator approved on 2026-12-12 ("do all"): run the crypto intraday NY-session long ORB cycle.
+#
+# New market crypto_intraday (markets block below). Gates D1-D10 and F1-F6, their thresholds, the
+# overfitting settings and the risk limits are the shared top-level blocks, unchanged. Splits are the
+# daily crypto splits, unchanged. Costs are the daily crypto costs, unchanged (10 bps commission and
+# 10 bps slippage per side). They are charged per fill, so they do not scale with bar length. Binance's
+# published regular-user spot taker fee is 0.1000% (checked 2026-12-12), so the commission matches it.
+# 10 bps slippage per side is well above the typical BTCUSDT and ETHUSDT spread and is kept as a
+# conservative figure (estimated). Intraday trading fills far more often, so the cost load per year is
+# much higher than in the daily cycles. That is the honest consequence, not a reason to cut costs.
+# Annualisation: strategy equity is sampled daily (last 5m bar of each UTC day), 365 periods per year,
+# the same as the crypto daily market. gates_hash differs from crypto only through primary_benchmark
+# (BTCUSDT instead of BTC-USD). It is pinned in rq/gate_registry.json before any trial.
+#
+# One family: crypto_intraday.orb_ny_long, template orb_ny_long_atr_trail (rq/intraday_research.py):
+#   session 09:30-16:00 America/New_York, Mon-Fri, opening range = first range_minutes of the session,
+#   long at the next 5m open after a close above the range high, at most once per session, exit on an
+#   ATR(14) trailing stop (atr_mult) or at the session close (flat every night).
+#   Grid range_minutes [5,15,30,45,60] x atr_mult [1.5,2.0,2.5,3.0,3.5] = 25 configs. Default (30, 2.5).
+#   Each symbol trades its own half of capital, 50% of that sleeve per position (about 25% of total).
+# Engine of record: rq/rulesim.py. Cross-check: rq/orb_bt.py (Backtrader) on a seeded sample of
+# 3 configs and on every gate-passing config. Any mismatch stops the cycle.
+# DSR: D2 uses N = 25. The pooled crypto figure (150 daily trials + 25) is reported next to it.
+# Data: Binance spot 5m archive 2019-01 onward (sha256 manifest data/intraday/manifest.json). Train
+# therefore starts at the first bar, 2019-01-01, inside the pre-registered train window.
+# The crypto_intraday locked final window (2024-01-01 to 2026-11-09) has never been opened.
+# ---------------------------------------------------------------------------
+cycle5:
+  markets: [crypto_intraday]
+  families:
+    - {market: crypto_intraday, family_id: crypto_intraday.orb_ny_long, template: orb_ny_long_atr_trail,
+       idea_family: orb, prior_trials_from: [], dsr_n: 25}
+  pooled_dsr_n: {crypto_daily_prior: 150}
