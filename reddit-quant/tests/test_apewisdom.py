@@ -198,8 +198,10 @@ def test_rate_floor_and_config_defaults():
     cfg = load_config()
     assert cfg["live_trading"] is False
     assert cfg["reddit"]["sentiment"]["primary"] == "apewisdom"
-    assert cfg["reddit"]["arctic_shift_enabled"] is False
-    assert "arctic_shift" not in cfg["reddit"]["method_order"]
+    # Arctic Shift was off from commit 03f2f9c and the operator re-enabled it on 2026-11-18 (commit 9043fa0).
+    # This assertion was stale after that commit. It now checks the approved state.
+    assert cfg["reddit"]["arctic_shift_enabled"] is True
+    assert cfg["reddit"]["method_order"][-1] == "arctic_shift"
     assert cfg["apewisdom"]["enabled"] is True
     assert cfg["apewisdom"]["filters"] == ["all-stocks", "wallstreetbets", "stocks", "pennystocks"]
     aw = apewisdom.apewisdom_config({"live_trading": False, "apewisdom": {"rate_limit_seconds": 0.1}})

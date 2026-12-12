@@ -4,7 +4,7 @@ r"""Run one research cycle end to end. Paper and research only.
 Usage:  python run_cycle.py --cycle 1 [--skip-scrape] [--procs 3]
         python run_cycle.py --cycle 2 --skip-scrape --markets crypto,cbi,futures
 Cron (NOT installed by this project, example only, weekly Sunday 06:00 local):
-  0 6 * * 0 cd /path/to/reddit-quant && .venv/bin/python run_cycle.py --cycle $(date +\%G\%V) >> logs/cron.log 2>&1
+  0 6 * * 0 cd /workspace/reddit-quant && .venv/bin/python run_cycle.py --cycle $(date +\%G\%V) >> logs/cron.log 2>&1
 Cycle numbers must be unique: a family spec version can only reach the final test once.
 """
 import argparse
